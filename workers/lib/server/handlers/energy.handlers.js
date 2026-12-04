@@ -199,12 +199,13 @@ const getSiteTimezone = (ctx) =>
   assertTimezone(ctx.conf?.featureConfig?.lockedTimezone || LOCKED_TIMEZONE_DEFAULT)
 
 // One record per hour out of the per-ork results. The same hour can come back
-// from several orks/racks; the latest write wins.
-const latestRecordsByTs = (results) => {
+// from several orks/racks; the latest write wins. Records failing isUsable are
+// skipped before that pick, so they never displace a usable one.
+const latestRecordsByTs = (results, isUsable = () => true) => {
   const byTs = new Map()
   for (const orkResult of results) {
     for (const entry of Array.isArray(orkResult) ? orkResult : [orkResult]) {
-      if (!entry || !Number.isFinite(entry.ts)) continue
+      if (!entry || !Number.isFinite(entry.ts) || !isUsable(entry)) continue
       const prev = byTs.get(entry.ts)
       if (!prev || (entry.updatedAt || 0) > (prev.updatedAt || 0)) byTs.set(entry.ts, entry)
     }
@@ -240,12 +241,9 @@ const fetchAutoConsumption = async (ctx, start, end) => {
   }
 
   const timezone = getSiteTimezone(ctx)
-  const byTs = latestRecordsByTs(results)
-  for (const [ts, entry] of byTs) {
-    const aligned = ts >= start && ts <= end && isLocalHourStart(ts, timezone)
-    if (!aligned || !CONSUMPTION_FIELDS.some(field => isConsumptionValue(entry[field]))) byTs.delete(ts)
-  }
-  return byTs
+  return latestRecordsByTs(results, (entry) =>
+    entry.ts >= start && entry.ts <= end && isLocalHourStart(entry.ts, timezone) &&
+    CONSUMPTION_FIELDS.some(field => isConsumptionValue(entry[field])))
 }
 
 // An hour as served: every value entered by hand is kept, and a value that was

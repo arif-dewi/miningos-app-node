@@ -478,6 +478,22 @@ test('getEnergyConsumption - the latest automatic record of an hour wins across 
   t.is(row.source, 'auto')
 })
 
+test('getEnergyConsumption - a newer unusable automatic record does not displace a usable one', async (t) => {
+  const ctx = consumptionCtx({
+    orks: [{ rpcPublicKey: 'key1' }, { rpcPublicKey: 'key2' }],
+    jRequest: async (key, method) => {
+      if (method !== RPC_METHODS.GET_WRK_EXT_DATA) return []
+      return key === 'key1'
+        ? [{ ...consEntry(CONS_H0), updatedAt: 3 }]
+        : [{ ts: CONS_H0, totalConsumptionMWh: -1, updatedAt: 5 }]
+    }
+  })
+
+  const result = await getEnergyConsumption(ctx, consRange)
+
+  t.alike(result, [{ ...consEntry(CONS_H0), updatedAt: 3, source: 'auto' }])
+})
+
 test('getEnergyConsumption - throws when every ork fails', async (t) => {
   const ctx = consumptionCtx({ jRequest: async () => { throw new Error('boom') } })
   await t.exception(() => getEnergyConsumption(ctx, { query: { start: 0, end: 1 } }))
