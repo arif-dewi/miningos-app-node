@@ -991,8 +991,9 @@ const MANUAL_CONSUMPTION_FIELD = 'totalConsumptionMWh'
 // Meter ids are matched loosely: config may say 'CCM' for the 'ccm' by-meter key.
 const normalizeMeterKey = (id) => String(id).toLowerCase().replace(/[^a-z0-9]/g, '')
 
-// Manual MWh per hour start from the DCS worker's consumption log. Hours whose
-// value was never entered (or was cleared) are absent, not zero.
+// MWh per hour start of the manually logged load, as /auth/energy/consumption
+// serves it: the value entered on the DCS worker's consumption log, or the
+// automatic reading of an hour with none. Hours with neither are absent, not zero.
 async function fetchManualConsumptionByHour (ctx, start, end) {
   const records = await getEnergyConsumption(ctx, { query: { start, end } })
   const byHour = new Map()
@@ -1017,7 +1018,8 @@ async function fetchMeterPowerByHour (ctx, req, meterKey) {
 
 /**
  * Consumption of one phase, built hour by hour and then rolled up like the
- * site series. A `manual` phase is the hourly MWh logged on the DCS worker; a
+ * site series. A `manual` phase is the hourly MWh logged on the DCS worker,
+ * with the automatic reading filling the hours nobody entered; a
  * `remainder` phase is its meter minus those manual entries, since the
  * manually logged load is fed through that meter. A `remainder` hour with no
  * manual entry reads that entry as 0 (the meter is still the phase's own load
