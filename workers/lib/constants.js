@@ -372,7 +372,9 @@ const WORKER_TYPES = {
   INVENTORY: 'inventory',
   // The Siemens DCS worker registers its thing type as 'dcs-siemens'
   // (WrkDCSBase 'dcs' + '-siemens'); the stat log is tailed by this type.
-  DCS: 'dcs-siemens'
+  DCS: 'dcs-siemens',
+  // The ACME consumption worker registers its rack as 'consumption-acme'.
+  CONSUMPTION: 'consumption'
 }
 
 // Historical log types owned by specific workers (served via getHistoricalLogs /
@@ -389,6 +391,14 @@ const CONSUMPTION_FIELDS = [
   'rectifier1ConsumptionMWh',
   'rectifier2ConsumptionMWh'
 ]
+
+// Where an hour's served consumption values come from: entered by an operator,
+// read automatically from the container, or a mix of both.
+const CONSUMPTION_SOURCES = {
+  MANUAL: 'manual',
+  AUTO: 'auto',
+  MIXED: 'mixed'
+}
 
 // Spare parts are inventory things tagged t-inventory-miner_part-<type>
 const SPARE_PART_TYPES = ['controller', 'hashboard', 'psu']
@@ -858,6 +868,10 @@ const ELECTRICITY_EXT_DATA_KEYS = {
   AVAIL_ENERGY_HISTORY: 'availableEnergyHistory',
   FORECAST_OVERRIDE: 'forecastOverride',
   FORECAST_OVERRIDE_HISTORY: 'forecastOverrideHistory'
+}
+
+const CONSUMPTION_EXT_DATA_KEYS = {
+  HOURLY: 'consumption-1h'
 }
 
 const NON_METRIC_KEYS = [
@@ -1505,6 +1519,7 @@ module.exports = {
   LOCKED_TIMEZONE_DEFAULT,
   HISTORICAL_LOG_TYPES,
   CONSUMPTION_FIELDS,
+  CONSUMPTION_SOURCES,
   STATUS_CODES,
   RPC_TIMEOUT,
   RPC_CONCURRENCY_LIMIT,
@@ -1585,6 +1600,7 @@ module.exports = {
   COOLING_METRICS_AGGR_FIELDS,
   LOG_FIELDS,
   ELECTRICITY_EXT_DATA_KEYS,
+  CONSUMPTION_EXT_DATA_KEYS,
   WORK_ORDER_THING_TYPE,
   WORK_ORDER_TYPES,
   WORK_ORDER_TERMINAL_STATUSES,

@@ -1144,7 +1144,9 @@ curl -H "Authorization:Bearer TOKEN" \
 
 ### Energy Consumption Endpoints
 
-Hourly consumption is stored on the DCS worker, one record per local hour of the site zone (`featureConfig.lockedTimezone`, default `America/Campo_Grande`). Every `ts` is the UTC ms instant at which that local hour starts, so in a zone like `Asia/Kolkata` (UTC+5:30) hours start at :30 UTC. The zone always comes from the site config; a `timezone` query parameter is rejected.
+Hourly consumption comes from two places and is served combined. Hours entered by operators (manual entry or CSV import) are stored on the DCS worker; hours read automatically from the container are stored on the consumption worker (rack type `consumption-*`, ext data key `consumption-1h`). For each hour, every value that was entered by hand is served as entered, and a value that was never entered, or was cleared with `null`, is taken from the automatic reading when there is one. Automatic readings are never written to the manual store, so a later sync cannot overwrite an entered value. A site without a consumption worker, or a failed automatic read, serves the manual hours alone.
+
+Manual hours are stored one record per local hour of the site zone (`featureConfig.lockedTimezone`, default `America/Campo_Grande`). Every `ts` is the UTC ms instant at which that local hour starts, so in a zone like `Asia/Kolkata` (UTC+5:30) hours start at :30 UTC. The zone always comes from the site config; a `timezone` query parameter is rejected.
 
 #### `GET /auth/energy/consumption`
 
@@ -1165,7 +1167,7 @@ curl -H "Authorization:Bearer TOKEN" \
   "http://localhost:3000/auth/energy/consumption?start=1767236400000&end=1767243600000"
 ```
 
-**Response:** records ascending by `ts`. Hours with nothing stored are absent. Within a record, a value that was cleared is `null` and a value that was never set is missing; both mean unknown, which is different from `0`.
+**Response:** records ascending by `ts`. Hours with nothing entered and no automatic reading are absent. Within a record, a value that was cleared is `null` and a value that was never set is missing, unless an automatic reading fills it; both mean unknown, which is different from `0`. `source` tells where the served values come from: `manual` (all entered), `auto` (all read automatically) or `mixed`. Automatic hours are cut on UTC hours, so they are only served in a site zone whose hours start on the UTC hour.
 ```json
 [
   {
@@ -1174,7 +1176,8 @@ curl -H "Authorization:Bearer TOKEN" \
     "cduConsumptionMWh": 1.4,
     "rectifier1ConsumptionMWh": 19.6,
     "rectifier2ConsumptionMWh": 19.5,
-    "updatedAt": 1767240000000
+    "updatedAt": 1767240000000,
+    "source": "manual"
   }
 ]
 ```
@@ -1190,6 +1193,8 @@ Each entry only changes the values it passes, so an entry can never wipe the res
 - a number replaces that value, and `0` is a real value;
 - `null` clears that value: it is stored and returned as `null` (absent/unknown);
 - a value that is left out is kept exactly as stored.
+
+Writes only ever touch the manual values: an entered value overrides the automatic reading of that hour, and clearing it with `null` serves the automatic reading again.
 
 An hour whose values are all `null` keeps its record. For an hour with no record yet, only the values passed are stored, and an entry that passes only `null`s creates no record. There is no delete endpoint: use `null` to clear values. The whole request is rejected if any entry is invalid, and nothing is applied.
 
