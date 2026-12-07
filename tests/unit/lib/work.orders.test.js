@@ -3,8 +3,12 @@
 const test = require('brittle')
 const {
   getWorkOrderRackId,
-  submitWorkOrderAction
+  submitWorkOrderAction,
+  assertActionApplied,
+  assertActionsExecuted,
+  assertWorkOrderUnlocked
 } = require('../../../workers/lib/server/lib/work.orders')
+const { RACK_VALIDATION_ERRORS } = require('../../../workers/lib/constants')
 
 const RACK_ID = 'inventory-work_order-rack-x'
 
@@ -160,4 +164,82 @@ test('submitWorkOrderAction - throws ERR_WORK_ORDER_RACK_NOT_FOUND when no WO ra
     () => submitWorkOrderAction(buildCtx({ racks: [] }), woReq(), 'registerThing', {}),
     /ERR_WORK_ORDER_RACK_NOT_FOUND/
   )
+})
+
+function thrown (fn) {
+  try {
+    fn()
+  } catch (err) {
+    return err
+  }
+  return null
+}
+
+test('assertActionApplied - passes when no result carries an error', (t) => {
+  t.is(thrown(() => assertActionApplied([{ id: 1, errors: [] }, { id: 2 }], 'ERR_X')), null)
+  t.is(thrown(() => assertActionApplied(undefined, 'ERR_X')), null)
+})
+
+test('assertActionApplied - keeps the wrapped 409 for an unrecognised rack error', (t) => {
+  const err = thrown(() => assertActionApplied([{ id: null, errors: ['ERR_ORK_ACTION_CALLS_EMPTY'] }], 'ERR_PART_MOVE_PUSH_FAILED'))
+  t.is(err.message, 'ERR_PART_MOVE_PUSH_FAILED:ERR_ORK_ACTION_CALLS_EMPTY')
+  t.is(err.statusCode, 409)
+})
+
+test('assertActionApplied - returns every rack validation code as a 400 with the code intact', (t) => {
+  for (const code of RACK_VALIDATION_ERRORS) {
+    const err = thrown(() => assertActionApplied([{ id: null, errors: [`[HRPC_ERR]=${code}`] }], 'ERR_PART_MOVE_PUSH_FAILED'))
+    t.is(err.message, code)
+    t.is(err.statusCode, 400)
+  }
+})
+
+const actionsCtx = (entries) => ({
+  dataProxy: {
+    requestData: async (method, payload, handler) => {
+      const arr = []
+      if (method === 'getActionsBatch') handler(entries, arr)
+      return arr
+    }
+  }
+})
+
+const doneWith = (error) => ({
+  type: 'done',
+  action: { targets: { 'rack-1': { calls: [{ id: 'part-1', ...(error ? { error } : {}) }] } } }
+})
+
+test('assertActionsExecuted - returns a rack validation code recorded on the executed action as a 400', async (t) => {
+  const ctx = actionsCtx([doneWith('[HRPC_ERR]=ERR_PART_POS_OCCUPIED')])
+  try {
+    await assertActionsExecuted(ctx, { _woActionIds: [7] }, 'ERR_WO_DEVICE_UPDATE_FAILED')
+    t.fail('expected a rejection')
+  } catch (err) {
+    t.is(err.message, 'ERR_PART_POS_OCCUPIED')
+    t.is(err.statusCode, 400)
+  }
+})
+
+test('assertActionsExecuted - keeps the wrapped 409 for other rack errors and passes a clean action', async (t) => {
+  try {
+    await assertActionsExecuted(actionsCtx([doneWith('[HRPC_ERR]=ERR_SUBNET_NOT_FOUND')]), { _woActionIds: [7] }, 'ERR_WO_DEVICE_UPDATE_FAILED')
+    t.fail('expected a rejection')
+  } catch (err) {
+    t.is(err.message, 'ERR_WO_DEVICE_UPDATE_FAILED:[HRPC_ERR]=ERR_SUBNET_NOT_FOUND')
+    t.is(err.statusCode, 409)
+  }
+  await assertActionsExecuted(actionsCtx([doneWith()]), { _woActionIds: [7] }, 'ERR_WO_DEVICE_UPDATE_FAILED')
+  t.pass('a clean action resolves')
+})
+
+test('assertWorkOrderUnlocked - lets an unlocked or unknown work order through', (t) => {
+  for (const wo of [undefined, null, {}, { info: {} }, { info: { locked: false } }, { info: { locked: null } }]) {
+    t.is(thrown(() => assertWorkOrderUnlocked(wo)), null)
+  }
+})
+
+test('assertWorkOrderUnlocked - refuses a locked work order with a 400', (t) => {
+  const err = thrown(() => assertWorkOrderUnlocked({ id: 'wo-1', info: { locked: true } }))
+  t.is(err.message, 'ERR_WO_LOCKED')
+  t.is(err.statusCode, 400)
 })

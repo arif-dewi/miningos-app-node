@@ -61,15 +61,29 @@ const POOL_REVENUE_FIELDS = ['balance', 'unsettled', 'revenue_24h', 'estimated_t
 
 const WORK_ORDER_THING_TYPE = 'inventory-work_order'
 
-const WORK_ORDER_TYPES = { REGISTER: 1, MOVE: 2, MICROBT_MINER: 3, MICROBT_NON_MINER: 4 }
+const WORK_ORDER_TYPES = { REGISTER: 1, MOVE: 2, MICROBT_MINER: 3, MICROBT_NON_MINER: 4, HBM: 5 }
+const WORK_ORDER_REPAIR_TYPES = [WORK_ORDER_TYPES.MICROBT_MINER, WORK_ORDER_TYPES.MICROBT_NON_MINER, WORK_ORDER_TYPES.HBM]
+const WORK_ORDER_HBM_DEVICE_TYPES = ['psu', 'hashboard', 'controller']
 const WORK_ORDER_TERMINAL_STATUSES = ['closed', 'cancelled']
 const WORK_ORDER_NOTE_KIND = 'note'
 const WORK_ORDER_VALID_DEVICE_TYPES = ['miner', 'psu', 'hashboard', 'controller']
-const MINER_LOCATIONS = ['workshop.warehouse', 'workshop.lab', 'site.warehouse', 'site.lab', 'site.container', 'miner.room', 'vendor', 'emca.container', 'scrapped', 'disposed', 'unknown']
+const MINER_LOCATIONS = ['workshop.warehouse', 'workshop.lab', 'site.warehouse', 'site.lab', 'site.container', 'miner.room', 'vendor', 'acme.container', 'scrapped', 'disposed', 'unknown']
 const MINER_ROOM_LOCATION = 'miner.room'
 const MAINTENANCE_CONTAINER = 'maintenance'
 const SPARE_PART_INITIAL_LOCATION = 'site.warehouse'
 const IN_OPERATION_STATUS = 'in_operation'
+const FAULTY_STATUS = 'faulty'
+const RACK_VALIDATION_ERRORS = [
+  'ERR_PART_POS_REQUIRED',
+  'ERR_PART_POS_INVALID',
+  'ERR_PART_POS_NOT_ALLOWED',
+  'ERR_PART_POS_OCCUPIED',
+  'ERR_PART_TANK_VENDOR_MISMATCH',
+  'ERR_WO_CLOSE_ISSUE_REQUIRED',
+  'ERR_WO_CLOSE_CONFIRMED_ISSUES_REQUIRED',
+  'ERR_WO_CLOSE_REMARKS_REQUIRED',
+  'ERR_WO_LOCKED'
+]
 const FILE_TYPES = { WORK_ORDER: 'work_order' }
 const WORK_ORDER_ACTION_WAIT_ATTEMPTS = 8
 const WORK_ORDER_ACTION_WAIT_MS = 1000
@@ -1603,6 +1617,9 @@ module.exports = {
   CONSUMPTION_EXT_DATA_KEYS,
   WORK_ORDER_THING_TYPE,
   WORK_ORDER_TYPES,
+  WORK_ORDER_REPAIR_TYPES,
+  WORK_ORDER_HBM_DEVICE_TYPES,
+  RACK_VALIDATION_ERRORS,
   WORK_ORDER_TERMINAL_STATUSES,
   WORK_ORDER_NOTE_KIND,
   WORK_ORDER_VALID_DEVICE_TYPES,
@@ -1610,6 +1627,7 @@ module.exports = {
   MINER_ROOM_LOCATION,
   MAINTENANCE_CONTAINER,
   IN_OPERATION_STATUS,
+  FAULTY_STATUS,
   SPARE_PART_INITIAL_LOCATION,
   FILE_TYPES,
   WORK_ORDER_ACTION_WAIT_ATTEMPTS,

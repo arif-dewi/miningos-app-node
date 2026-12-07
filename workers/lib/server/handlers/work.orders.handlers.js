@@ -5,6 +5,7 @@ const { parseJsonQueryParam, flattenRpcResults, escapeRegex, listThingsWithCount
 const {
   WORK_ORDER_THING_TYPE,
   WORK_ORDER_TYPES,
+  WORK_ORDER_REPAIR_TYPES,
   WORK_ORDER_TERMINAL_STATUSES,
   WORK_ORDER_NOTE_KIND,
   WORK_ORDER_VALID_DEVICE_TYPES,
@@ -168,7 +169,7 @@ async function createWorkOrder (ctx, req) {
   const { info: extraInfo, ...body } = req.body
   const info = { ...body, ...extraInfo, createdBy: voter, createdAt: Date.now() }
 
-  if (type === WORK_ORDER_TYPES.MICROBT_MINER || type === WORK_ORDER_TYPES.MICROBT_NON_MINER) {
+  if (WORK_ORDER_REPAIR_TYPES.includes(type)) {
     const part = await _resolvePartByIdentifier(ctx, deviceIdentifier)
     if (!part) {
       const err = new Error('ERR_PART_NOT_FOUND')
@@ -297,7 +298,7 @@ function _buildPartsMove (type, part, device, info, voter, ts, placement = {}) {
     ts,
     user: voter
   }
-  if (type === WORK_ORDER_TYPES.MICROBT_MINER || type === WORK_ORDER_TYPES.MICROBT_NON_MINER) {
+  if (WORK_ORDER_REPAIR_TYPES.includes(type)) {
     return { ...base, role: 'diagnosis' }
   }
   if (type === WORK_ORDER_TYPES.REGISTER) {

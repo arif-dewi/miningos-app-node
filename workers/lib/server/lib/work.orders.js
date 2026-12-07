@@ -5,6 +5,7 @@ const {
   WORK_ORDER_THING_TYPE,
   WORK_ORDER_ACTION_WAIT_ATTEMPTS,
   WORK_ORDER_ACTION_WAIT_MS,
+  RACK_VALIDATION_ERRORS,
   AUTH_PERMISSIONS
 } = require('../../constants')
 const { flattenRpcResults } = require('../../utils')
@@ -66,13 +67,23 @@ async function submitWorkOrderAction (ctx, req, action, paramObj, rackId, opts =
   return results
 }
 
+function _rackFailure (errCode, errors) {
+  const validation = RACK_VALIDATION_ERRORS.find(code => errors.some(e => String(e).includes(code)))
+  const err = new Error(validation || `${errCode}:${errors.join(',')}`)
+  err.statusCode = validation ? 400 : 409
+  return err
+}
+
 function assertActionApplied (results, errCode) {
   const errors = (results || []).flatMap(r => r?.errors || [])
-  if (errors.length) {
-    const err = new Error(`${errCode}:${errors.join(',')}`)
-    err.statusCode = 409
-    throw err
-  }
+  if (errors.length) throw _rackFailure(errCode, errors)
+}
+
+function assertWorkOrderUnlocked (wo) {
+  if (wo?.info?.locked !== true) return
+  const err = new Error('ERR_WO_LOCKED')
+  err.statusCode = 400
+  throw err
 }
 
 async function _loadActions (ctx, ids) {
@@ -94,13 +105,11 @@ async function assertActionsExecuted (ctx, req, errCode, actionIds = null) {
       const errors = done.flatMap(e => Object.values(e.action?.targets || {})
         .flatMap(target => (target.calls || []).map(call => call.error).filter(Boolean)))
       if (!errors.length) return
-      const err = new Error(`${errCode}:${errors.join(',')}`)
-      err.statusCode = 409
-      throw err
+      throw _rackFailure(errCode, errors)
     }
 
     await sleep(WORK_ORDER_ACTION_WAIT_MS)
   }
 }
 
-module.exports = { getWorkOrderRackId, submitWorkOrderAction, assertActionApplied, assertActionsExecuted }
+module.exports = { getWorkOrderRackId, submitWorkOrderAction, assertActionApplied, assertActionsExecuted, assertWorkOrderUnlocked }

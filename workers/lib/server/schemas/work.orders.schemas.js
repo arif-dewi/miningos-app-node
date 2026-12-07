@@ -1,6 +1,6 @@
 'use strict'
 
-const { WORK_ORDER_TYPES } = require('../../constants')
+const { WORK_ORDER_TYPES, WORK_ORDER_REPAIR_TYPES } = require('../../constants')
 
 const types = { type: 'integer', enum: Object.values(WORK_ORDER_TYPES) }
 
@@ -41,7 +41,7 @@ const create = {
         }
       }
     },
-    if: { properties: { type: { enum: [WORK_ORDER_TYPES.MICROBT_MINER, WORK_ORDER_TYPES.MICROBT_NON_MINER] } } },
+    if: { properties: { type: { enum: WORK_ORDER_REPAIR_TYPES } } },
     then: { required: ['issue'] }
   }
 }
@@ -89,7 +89,7 @@ const createBatch = {
         }
       }
     },
-    if: { properties: { type: { enum: [WORK_ORDER_TYPES.MICROBT_MINER, WORK_ORDER_TYPES.MICROBT_NON_MINER] } } },
+    if: { properties: { type: { enum: WORK_ORDER_REPAIR_TYPES } } },
     then: { required: ['issue'] }
   }
 }

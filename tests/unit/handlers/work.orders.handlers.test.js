@@ -49,6 +49,21 @@ test('handlers: createWorkOrder Type 3 resolves part and forwards body as info',
   t.is(flow.lastPush.params[0].info.partsMoves[0].role, 'diagnosis')
 })
 
+test('handlers: createWorkOrder Type 5 (HBM) links the part with a diagnosis move like the other repair types', async (t) => {
+  const flow = buildSubmitFlow({ parts: [{ id: 'part-1', code: 'HB-AV-A3197-01', type: 'inventory-miner_part-hashboard', info: { serialNum: 'HB-1' } }] })
+  await handlers.createWorkOrder(flow.ctx, {
+    ...userMeta(),
+    body: { type: 5, deviceType: 'hashboard', deviceModel: 'A3197', deviceIdentifier: 'HB-1', issue: 'no hash' }
+  })
+  const info = flow.lastPush.params[0].info
+  t.is(flow.lastPush.action, 'registerThing')
+  t.is(info.type, 5)
+  t.is(info.deviceCode, 'HB-AV-A3197-01')
+  t.is(info.partsMoves.length, 1)
+  t.is(info.partsMoves[0].partId, 'part-1')
+  t.is(info.partsMoves[0].role, 'diagnosis')
+})
+
 test('handlers: createWorkOrder Type 2 (move) seeds a move parts-move with from/to locations', async (t) => {
   const flow = buildSubmitFlow({ parts: [{ id: 'part-1', code: 'PSU-1', type: 'inventory-miner_part-psu', info: { serialNum: 'SN-1', location: 'site.lab' } }] })
   await handlers.createWorkOrder(flow.ctx, {
