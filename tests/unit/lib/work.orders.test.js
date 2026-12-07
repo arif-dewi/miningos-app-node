@@ -243,3 +243,59 @@ test('assertWorkOrderUnlocked - refuses a locked work order with a 400', (t) => 
   t.is(err.message, 'ERR_WO_LOCKED')
   t.is(err.statusCode, 400)
 })
+
+function loadWithFastPolling () {
+  const constants = require('../../../workers/lib/constants')
+  const libPath = require.resolve('../../../workers/lib/server/lib/work.orders')
+  const waitMs = constants.WORK_ORDER_ACTION_WAIT_MS
+  const cached = require.cache[libPath]
+  constants.WORK_ORDER_ACTION_WAIT_MS = 1
+  delete require.cache[libPath]
+  try {
+    return require(libPath)
+  } finally {
+    constants.WORK_ORDER_ACTION_WAIT_MS = waitMs
+    require.cache[libPath] = cached
+  }
+}
+
+test('assertActionsExecuted - strict treats an action the ork never confirms as failed', async (t) => {
+  const fast = loadWithFastPolling()
+  const pending = [{ type: 'voting', action: {} }]
+  for (const entries of [[], pending]) {
+    try {
+      await fast.assertActionsExecuted(actionsCtx(entries), {}, 'ERR_X', [7], { strict: true })
+      t.fail('expected a rejection')
+    } catch (err) {
+      t.is(err.message, 'ERR_X:ERR_ACTION_NOT_CONFIRMED')
+      t.is(err.statusCode, 409)
+    }
+  }
+  try {
+    await fast.assertActionsExecuted(actionsCtx([doneWith()]), {}, 'ERR_X', [], { strict: true })
+    t.fail('expected a rejection')
+  } catch (err) {
+    t.is(err.message, 'ERR_X:ERR_ACTION_NOT_CONFIRMED', 'no action id means nothing can be confirmed')
+  }
+})
+
+test('assertActionsExecuted - strict passes a confirmed clean action and reports a rack error', async (t) => {
+  const fast = loadWithFastPolling()
+  await fast.assertActionsExecuted(actionsCtx([doneWith()]), {}, 'ERR_X', [7], { strict: true })
+  try {
+    await fast.assertActionsExecuted(actionsCtx([doneWith('[HRPC_ERR]=ERR_PART_POS_OCCUPIED')]), {}, 'ERR_X', [7], { strict: true })
+    t.fail('expected a rejection')
+  } catch (err) {
+    t.is(err.message, 'ERR_PART_POS_OCCUPIED')
+    t.is(err.statusCode, 400)
+  }
+})
+
+test('assertActionsExecuted - without strict an unconfirmed action is still let through', async (t) => {
+  const fast = loadWithFastPolling()
+  await fast.assertActionsExecuted(actionsCtx([]), {}, 'ERR_X', [7])
+  await fast.assertActionsExecuted(actionsCtx([{ type: 'voting', action: {} }]), {}, 'ERR_X', [7])
+  await fast.assertActionsExecuted(actionsCtx([doneWith('boom')]), {}, 'ERR_X', [])
+  await fast.assertActionsExecuted(actionsCtx([doneWith('boom')]), { _woActionIds: [] }, 'ERR_X')
+  t.pass('legacy callers keep their behaviour')
+})

@@ -275,6 +275,7 @@ const ENDPOINTS = {
   WORK_ORDER_CLOSE: '/auth/work-orders/:id/close',
   WORK_ORDER_CANCEL: '/auth/work-orders/:id/cancel',
   WORK_ORDER_REOPEN: '/auth/work-orders/:id/reopen',
+  WORK_ORDER_REPLACE_PART: '/auth/work-orders/:id/replace-part',
   // Spare Part endpoints
   SPARE_PARTS: '/auth/spare-parts',
   SPARE_PARTS_BATCH: '/auth/spare-parts/batch',

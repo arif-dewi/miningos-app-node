@@ -62,6 +62,7 @@ function matches (thing, query) {
 // sends, pushed actions are recorded, and rack refusals can be scripted.
 function buildHbmCtx ({ things = [], hbm = HBM_BLOCK, confReply, callErrors = {}, pushErrors = {} } = {}) {
   const pushed = []
+  const outcomes = []
   const calls = []
   const handler = async (_key, method, params) => {
     calls.push({ method, params })
@@ -72,20 +73,29 @@ function buildHbmCtx ({ things = [], hbm = HBM_BLOCK, confReply, callErrors = {}
     if (method === 'listThings') {
       const found = things.filter(thing => matches(thing, params.query || {}))
       const offset = params.offset ?? 0
-      return found.slice(offset, params.limit != null ? offset + params.limit : undefined)
+      return structuredClone(found.slice(offset, params.limit != null ? offset + params.limit : undefined))
     }
     if (method === 'getThingsCount') return things.filter(thing => matches(thing, params.query || {})).length
     if (method === 'pushAction') {
       pushed.push(params)
-      const target = params.params[0].id
-      if (pushErrors[target]) return { id: null, errors: [pushErrors[target]] }
+      const call = params.params[0]
+      const target = call.id
+      if (pushErrors[target]) {
+        outcomes.push(undefined)
+        return { id: null, errors: [pushErrors[target]] }
+      }
+      const scripted = callErrors[target]
+      const error = typeof scripted === 'function' ? scripted(call) : scripted
+      outcomes.push(error)
+      const thing = things.find(candidate => candidate.id === target)
+      if (!error && thing && params.action === 'updateThing') thing.info = { ...thing.info, ...call.info }
       return { id: pushed.length, errors: [] }
     }
     if (method === 'getActionsBatch') {
       return params.ids.map(id => {
         const push = pushed[id - 1]
         const target = push.params[0].id
-        const error = callErrors[target]
+        const error = outcomes[id - 1]
         return { type: 'done', action: { targets: { [push.params[0].rackId]: { calls: [{ id: target, ...(error ? { error } : {}) }] } } } }
       })
     }

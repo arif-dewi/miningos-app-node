@@ -92,16 +92,16 @@ async function _loadActions (ctx, ids) {
   })
 }
 
-async function assertActionsExecuted (ctx, req, errCode, actionIds = null) {
+async function assertActionsExecuted (ctx, req, errCode, actionIds = null, { strict = false } = {}) {
   const ids = actionIds || req._woActionIds || []
-  if (!ids.length) return
+  if (!ids.length && !strict) return
 
-  for (let attempt = 0; attempt < WORK_ORDER_ACTION_WAIT_ATTEMPTS; attempt++) {
+  for (let attempt = 0; ids.length && attempt < WORK_ORDER_ACTION_WAIT_ATTEMPTS; attempt++) {
     const entries = await _loadActions(ctx, ids)
-    if (!entries.length) return
+    if (!entries.length && !strict) return
 
     const done = entries.filter(e => e?.type === 'done')
-    if (done.length === entries.length) {
+    if (entries.length && done.length === entries.length) {
       const errors = done.flatMap(e => Object.values(e.action?.targets || {})
         .flatMap(target => (target.calls || []).map(call => call.error).filter(Boolean)))
       if (!errors.length) return
@@ -109,6 +109,12 @@ async function assertActionsExecuted (ctx, req, errCode, actionIds = null) {
     }
 
     await sleep(WORK_ORDER_ACTION_WAIT_MS)
+  }
+
+  if (strict) {
+    const err = new Error(`${errCode}:ERR_ACTION_NOT_CONFIRMED`)
+    err.statusCode = 409
+    throw err
   }
 }
 
