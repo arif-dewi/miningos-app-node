@@ -118,4 +118,35 @@ async function assertActionsExecuted (ctx, req, errCode, actionIds = null, { str
   }
 }
 
-module.exports = { getWorkOrderRackId, submitWorkOrderAction, assertActionApplied, assertActionsExecuted, assertWorkOrderUnlocked }
+async function updateThingConfirmed (ctx, req, thing, info, errCode) {
+  const results = await submitWorkOrderAction(ctx, req, 'updateThing', { id: thing.id, info }, thing.rack, { elevateRackWrite: thing.type })
+  assertActionApplied(results, errCode)
+  const ids = results.map(r => r?.id).filter(id => id !== null && id !== undefined)
+  await assertActionsExecuted(ctx, req, errCode, ids, { strict: true })
+  return results
+}
+
+async function withWorkOrderBusy (ctx, woId, errCode, run) {
+  const busy = ctx._woBusy || (ctx._woBusy = new Set())
+  if (busy.has(woId)) {
+    const err = new Error(errCode)
+    err.statusCode = 409
+    throw err
+  }
+  busy.add(woId)
+  try {
+    return await run()
+  } finally {
+    busy.delete(woId)
+  }
+}
+
+module.exports = {
+  getWorkOrderRackId,
+  submitWorkOrderAction,
+  assertActionApplied,
+  assertActionsExecuted,
+  assertWorkOrderUnlocked,
+  updateThingConfirmed,
+  withWorkOrderBusy
+}

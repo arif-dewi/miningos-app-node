@@ -17,6 +17,7 @@ const {
 } = require('../../constants')
 const { renderWorkOrderCsv, renderWorkOrdersBulkCsv, renderRmaCsv } = require('../lib/work.order.export')
 const { submitWorkOrderAction, getWorkOrderRackId, assertActionApplied, assertActionsExecuted } = require('../lib/work.orders')
+const { changeWorkOrderPart } = require('./work.order.part.handlers')
 const { getHbmConfig, resolveTankMove, assertPlacementsFree, seatOf, isHbmPart, isSeated, partKind } = require('../lib/hbm')
 
 async function _resolvePartByIdentifier (ctx, identifier) {
@@ -643,6 +644,8 @@ async function _syncMinerMacAddress (ctx, req, woId, partsMoves) {
 async function updateWorkOrder (ctx, req) {
   const { info: extraInfo, ...body } = req.body
   const info = { ...body, ...extraInfo }
+  const changed = await changeWorkOrderPart(ctx, req, info)
+  if (changed) return changed
   const results = await submitWorkOrderAction(ctx, req, 'updateThing', { id: req.params.id, info })
   const failed = (results || []).some(r => r?.errors?.length)
   if (!failed) await _syncMinerMacAddress(ctx, req, req.params.id, info.partsMoves)
