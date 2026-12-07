@@ -44,7 +44,10 @@ function matches (thing, query) {
     if (key === '$or') return cond.some(sub => matches(thing, sub))
     if (key === '$and') return cond.every(sub => matches(thing, sub))
     if (key === '$nor') return !cond.some(sub => matches(thing, sub))
-    const value = key.split('.').reduce((acc, k) => (acc == null ? undefined : acc[k]), thing)
+    const value = key.split('.').reduce((acc, k) => {
+      if (Array.isArray(acc)) return acc.flatMap(item => (item == null ? [] : item[k]))
+      return acc == null ? undefined : acc[k]
+    }, thing)
     if (cond && typeof cond === 'object' && !Array.isArray(cond)) {
       if ('$in' in cond) return Array.isArray(value) ? value.some(v => cond.$in.includes(v)) : cond.$in.includes(value)
       if ('$ne' in cond) return value !== cond.$ne

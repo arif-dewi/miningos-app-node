@@ -6,6 +6,7 @@ const {
   WORK_ORDER_THING_TYPE,
   WORK_ORDER_TYPES,
   WORK_ORDER_REPAIR_TYPES,
+  WORK_ORDER_HBM_DEVICE_TYPES,
   WORK_ORDER_TERMINAL_STATUSES,
   WORK_ORDER_NOTE_KIND,
   WORK_ORDER_VALID_DEVICE_TYPES,
@@ -16,7 +17,7 @@ const {
 } = require('../../constants')
 const { renderWorkOrderCsv, renderWorkOrdersBulkCsv, renderRmaCsv } = require('../lib/work.order.export')
 const { submitWorkOrderAction, getWorkOrderRackId, assertActionApplied, assertActionsExecuted } = require('../lib/work.orders')
-const { getHbmConfig, resolveTankMove, assertPlacementsFree, seatOf, partKind } = require('../lib/hbm')
+const { getHbmConfig, resolveTankMove, assertPlacementsFree, seatOf, isHbmPart, isSeated, partKind } = require('../lib/hbm')
 
 async function _resolvePartByIdentifier (ctx, identifier) {
   const results = await ctx.dataProxy.requestData('listThings', {
@@ -156,6 +157,19 @@ function _buildReplacementMove (replacement, part, voter, ts) {
   }
 }
 
+function _assertHbmDeviceType (type, deviceType) {
+  if (type === WORK_ORDER_TYPES.HBM && !WORK_ORDER_HBM_DEVICE_TYPES.includes(deviceType)) {
+    throw _badRequest('ERR_INVALID_DEVICE_TYPE')
+  }
+}
+
+async function _hbmWorkOrderSeat (ctx, deviceType, part) {
+  const hbm = await getHbmConfig(ctx)
+  if (!isHbmPart(hbm, part)) throw _badRequest('ERR_WO_HBM_PART_REQUIRED')
+  if (partKind(part) !== deviceType) throw _badRequest('ERR_INVALID_DEVICE_TYPE')
+  return isSeated(hbm, part) ? seatOf(part) : null
+}
+
 function _seatTrail (tank) {
   return tank ? { fromPos: tank.fromPos, toPos: tank.toPos } : {}
 }
@@ -178,6 +192,8 @@ async function createWorkOrder (ctx, req) {
     throw err
   }
 
+  _assertHbmDeviceType(type, deviceType)
+
   const voter = req._info.user.metadata.email
   const woId = randomUUID()
   const { info: extraInfo, ...body } = req.body
@@ -189,6 +205,10 @@ async function createWorkOrder (ctx, req) {
       const err = new Error('ERR_PART_NOT_FOUND')
       err.statusCode = 400
       throw err
+    }
+    if (type === WORK_ORDER_TYPES.HBM) {
+      const devicePos = await _hbmWorkOrderSeat(ctx, deviceType, part)
+      if (devicePos !== null) info.devicePos = devicePos
     }
     if (part.code) info.deviceCode = part.code
     info.partsMoves = [{
@@ -355,6 +375,11 @@ async function createWorkOrdersBatch (ctx, req) {
     }
   }
 
+  if (type === WORK_ORDER_TYPES.HBM) {
+    if (devices.length !== 1) throw _badRequest('ERR_WO_HBM_SINGLE_PART_ONLY')
+    _assertHbmDeviceType(type, devices[0].deviceType)
+  }
+
   const voter = req._info.user.metadata.email
   const woId = randomUUID()
   const ts = Date.now()
@@ -405,6 +430,11 @@ async function createWorkOrdersBatch (ctx, req) {
 
   const deviceCode = minerToRepair?.code ?? resolved[0]?.part.code
   if (deviceCode) info.deviceCode = deviceCode
+
+  if (type === WORK_ORDER_TYPES.HBM) {
+    const devicePos = await _hbmWorkOrderSeat(ctx, devices[0].deviceType, resolved[0].part)
+    if (devicePos !== null) info.devicePos = devicePos
+  }
 
   const movingIds = new Set(resolved.map(r => r.part.id))
   const usedIds = new Set()
