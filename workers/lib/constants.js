@@ -67,6 +67,7 @@ const WORK_ORDER_HBM_DEVICE_TYPES = ['psu', 'hashboard', 'controller']
 const MINER_PART_THING_TYPE = 'inventory-miner_part'
 const HBM_VENDOR_EXEMPT_PART_TYPES = ['psu']
 const HBM_CONFIG_CACHE_MS = 30 * 1000
+const SPARE_PART_SCOPES = { HBM: 'hbm', STANDARD: 'standard' }
 const WORK_ORDER_TERMINAL_STATUSES = ['closed', 'cancelled']
 const WORK_ORDER_NOTE_KIND = 'note'
 const WORK_ORDER_VALID_DEVICE_TYPES = ['miner', 'psu', 'hashboard', 'controller']
@@ -279,6 +280,7 @@ const ENDPOINTS = {
   SPARE_PARTS_BATCH: '/auth/spare-parts/batch',
   SPARE_PART_BY_ID: '/auth/spare-parts/:id',
   SPARE_PART_REPAIR_HISTORY: '/auth/spare-parts/:id/repair-history',
+  INVENTORY_HBM_CONTAINER_VIEW: '/auth/inventory/hbm/container-view',
   // Work Order export
   WORK_ORDER_EXPORT: '/auth/work-orders/:id/export',
   WORK_ORDER_EXPORT_RMA: '/auth/work-orders/export/rma',
@@ -1625,6 +1627,7 @@ module.exports = {
   MINER_PART_THING_TYPE,
   HBM_VENDOR_EXEMPT_PART_TYPES,
   HBM_CONFIG_CACHE_MS,
+  SPARE_PART_SCOPES,
   RACK_VALIDATION_ERRORS,
   WORK_ORDER_TERMINAL_STATUSES,
   WORK_ORDER_NOTE_KIND,

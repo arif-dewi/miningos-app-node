@@ -2,13 +2,16 @@
 
 const {
   MINER_PART_THING_TYPE,
+  SPARE_PART_SCOPES,
   WORK_ORDER_HBM_DEVICE_TYPES,
   HBM_VENDOR_EXEMPT_PART_TYPES,
   HBM_CONFIG_CACHE_MS,
   IN_OPERATION_STATUS,
   FAULTY_STATUS
 } = require('../../constants')
-const { flattenRpcResults } = require('../../utils')
+const { flattenRpcResults, escapeRegex } = require('../../utils')
+
+const MINER_PART_TAG = `t-${MINER_PART_THING_TYPE}`
 
 const SEAT_RX = /^([1-9]\d*)_([1-9]\d*)$/
 
@@ -203,6 +206,67 @@ function tankMove (hbm, part, toLocation, pos, status) {
   }
 }
 
+function scopeClause (hbm, scope) {
+  if (!hbm) return scope === SPARE_PART_SCOPES.HBM ? { id: { $in: [] } } : null
+
+  const byModel = Object.entries(hbm.models)
+    .filter(([, models]) => models.length)
+    .map(([kind, models]) => ({
+      type: `${MINER_PART_THING_TYPE}-${kind}`,
+      'info.subType': { $regex: `^\\s*(${models.map(escapeRegex).join('|')})\\s*$`, $options: 'i' }
+    }))
+  const hbmPart = {
+    tags: MINER_PART_TAG,
+    $or: [{ 'info.location': hbm.location }, ...byModel]
+  }
+  return scope === SPARE_PART_SCOPES.HBM ? hbmPart : { $nor: [hbmPart] }
+}
+
+const _viewPart = (thing, kind) => ({
+  id: thing.id,
+  code: thing.code ?? null,
+  rack: thing.rack ?? null,
+  type: kind,
+  model: thing.info?.subType ?? null,
+  serialNum: thing.info?.serialNum ?? null,
+  macAddress: thing.info?.macAddress ?? null,
+  status: thing.info?.status ?? null,
+  pos: seatOf(thing)
+})
+
+function buildContainerView (hbm, things) {
+  const tanks = hbm.tanks.map(tank => ({
+    number: tank.number,
+    type: tank.type,
+    positions: tank.positions,
+    occupied: Object.fromEntries(WORK_ORDER_HBM_DEVICE_TYPES.map(kind => [kind, 0])),
+    seats: Array.from({ length: tank.positions }, (_, i) => ({
+      position: i + 1,
+      pos: `${tank.number}_${i + 1}`,
+      ...Object.fromEntries(WORK_ORDER_HBM_DEVICE_TYPES.map(kind => [kind, null]))
+    }))
+  }))
+  const byNumber = new Map(tanks.map(tank => [tank.number, tank]))
+  const unplaced = []
+
+  const sorted = [...things].sort((a, b) => String(a.id).localeCompare(String(b.id)))
+  for (const thing of sorted) {
+    const kind = partKind(thing)
+    if (!kind || thing.info?.location !== hbm.location) continue
+    const seat = parseSeat(hbm, seatOf(thing))
+    const tank = seat && byNumber.get(seat.tank.number)
+    const row = tank?.seats[seat.position - 1]
+    if (!row || row[kind]) {
+      unplaced.push(_viewPart(thing, kind))
+      continue
+    }
+    row[kind] = _viewPart(thing, kind)
+    tank.occupied[kind]++
+  }
+
+  return { location: hbm.location, tanks, unplaced }
+}
+
 async function assertRegistrationsFit (ctx, parts) {
   const hbm = await getHbmConfig(ctx)
   if (!hbm) return
@@ -227,6 +291,9 @@ async function assertRegistrationsFit (ctx, parts) {
 module.exports = {
   getHbmConfig,
   assertRegistrationsFit,
+  scopeClause,
+  buildContainerView,
+  MINER_PART_TAG,
   partKind,
   seatOf,
   isSeated,

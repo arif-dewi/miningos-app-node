@@ -11,7 +11,7 @@ const {
   SPARE_PART_INITIAL_LOCATION
 } = require('../../constants')
 const { getWorkOrderRackId } = require('../lib/work.orders')
-const { assertRegistrationsFit, seatOf } = require('../lib/hbm')
+const { assertRegistrationsFit, seatOf, getHbmConfig, scopeClause, buildContainerView, MINER_PART_TAG } = require('../lib/hbm')
 
 function _partIdentifier (info) {
   if (info.serialNum && typeof info.serialNum === 'string') return info.serialNum
@@ -397,8 +397,16 @@ async function _computeLinkedWoCounts (ctx, partIds) {
   return counts
 }
 
+async function _applyScope (ctx, query, scope) {
+  if (!scope) return query
+  const clause = scopeClause(await getHbmConfig(ctx), scope)
+  if (!clause) return query
+  return { ...query, $and: [...(Array.isArray(query.$and) ? query.$and : []), clause] }
+}
+
 async function listSpareParts (ctx, req) {
-  const result = await listThingsWithCount(ctx, _buildSparePartQuery(req.query), {
+  const query = await _applyScope(ctx, _buildSparePartQuery(req.query), req.query.scope)
+  const result = await listThingsWithCount(ctx, query, {
     offset: req.query.offset ?? 0,
     limit: req.query.limit ?? 100,
     sort: req.query.sort && parseJsonQueryParam(req.query.sort, 'ERR_SORT_INVALID_JSON'),
@@ -446,4 +454,19 @@ async function getRepairHistory (ctx, req) {
   }
 }
 
-module.exports = { registerSparePart, registerSparePartsBatch, listSpareParts, updateSparePart, getRepairHistory }
+async function getHbmContainerView (ctx) {
+  const hbm = await getHbmConfig(ctx)
+  if (!hbm) {
+    const err = new Error('ERR_HBM_NOT_CONFIGURED')
+    err.statusCode = 404
+    throw err
+  }
+
+  const results = await ctx.dataProxy.requestDataAllPages('listThings', {
+    query: { tags: MINER_PART_TAG, 'info.location': hbm.location },
+    fields: { id: 1, code: 1, type: 1, rack: 1, 'info.location': 1, 'info.pos': 1, 'info.subType': 1, 'info.serialNum': 1, 'info.macAddress': 1, 'info.status': 1 }
+  })
+  return buildContainerView(hbm, flattenRpcResults(results))
+}
+
+module.exports = { registerSparePart, registerSparePartsBatch, listSpareParts, updateSparePart, getRepairHistory, getHbmContainerView }

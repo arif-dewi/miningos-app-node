@@ -33,6 +33,7 @@ function part (kind, id, info = {}, extra = {}) {
     code: `${kind.toUpperCase()}-${id}`,
     type: `inventory-miner_part-${kind}`,
     rack: RACKS[kind],
+    tags: ['t-inventory', 't-inventory-miner_part', `t-inventory-miner_part-${kind}`, `id-${id}`],
     info: { location: 'site.warehouse', status: 'ok_brand_new', ...info },
     ...extra
   }
