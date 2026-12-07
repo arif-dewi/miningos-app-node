@@ -16,6 +16,7 @@ const {
 } = require('../../constants')
 const { renderWorkOrderCsv, renderWorkOrdersBulkCsv, renderRmaCsv } = require('../lib/work.order.export')
 const { submitWorkOrderAction, getWorkOrderRackId, assertActionApplied, assertActionsExecuted } = require('../lib/work.orders')
+const { getHbmConfig, resolveTankMove, assertPlacementsFree, seatOf, partKind } = require('../lib/hbm')
 
 async function _resolvePartByIdentifier (ctx, identifier) {
   const results = await ctx.dataProxy.requestData('listThings', {
@@ -155,6 +156,19 @@ function _buildReplacementMove (replacement, part, voter, ts) {
   }
 }
 
+function _seatTrail (tank) {
+  return tank ? { fromPos: tank.fromPos, toPos: tank.toPos } : {}
+}
+
+function _registerMove (part) {
+  const toPos = partKind(part) ? seatOf(part) : null
+  return {
+    fromLocation: null,
+    toLocation: part.info?.location ?? SPARE_PART_INITIAL_LOCATION,
+    ...(toPos !== null ? { toPos } : {})
+  }
+}
+
 async function createWorkOrder (ctx, req) {
   const { type, deviceType, deviceIdentifier } = req.body
 
@@ -202,8 +216,7 @@ async function createWorkOrder (ctx, req) {
     info.partsMoves = [{
       partId: part.id,
       partCode: part.code,
-      fromLocation: null,
-      toLocation: SPARE_PART_INITIAL_LOCATION,
+      ..._registerMove(part),
       role: 'register',
       ts: Date.now(),
       user: voter
@@ -215,7 +228,11 @@ async function createWorkOrder (ctx, req) {
       err.statusCode = 400
       throw err
     }
+    const hbm = await getHbmConfig(ctx)
+    const tank = resolveTankMove(hbm, part, info.location, info.pos, info.deviceStatus)
     const placement = info.location != null ? _minerPlacementInfo(deviceType, info.location, info) : {}
+    if (tank?.entersTank) await assertPlacementsFree(ctx, hbm, [{ part, pos: tank.toPos }])
+    const toStatus = tank ? tank.status : (info.deviceStatus ?? null)
     const replacement = info.replacementIdentifier
       ? await _resolveReplacement(ctx, {
         type,
@@ -235,7 +252,7 @@ async function createWorkOrder (ctx, req) {
       fromLocation: part.info?.location ?? null,
       toLocation: info.location ?? null,
       fromStatus: part.info?.status ?? null,
-      toStatus: info.deviceStatus ?? null,
+      toStatus,
       ...(deviceType === 'miner'
         ? {
             fromContainer: part.info?.container ?? null,
@@ -243,7 +260,7 @@ async function createWorkOrder (ctx, req) {
             toContainer: placement.container ?? null,
             toPos: placement.pos ?? null
           }
-        : {}),
+        : _seatTrail(tank)),
       role: 'move',
       ts,
       user: voter
@@ -256,8 +273,9 @@ async function createWorkOrder (ctx, req) {
         info: {
           location: info.location,
           workOrderId: woId,
-          ...(info.deviceStatus ? { status: info.deviceStatus } : {}),
-          ...placement
+          ...(toStatus ? { status: toStatus } : {}),
+          ...placement,
+          ...tank?.info
         }
       }, part.rack, { elevateRackWrite: part.type })
       assertActionApplied(partResults, 'ERR_PART_MOVE_PUSH_FAILED')
@@ -288,7 +306,7 @@ async function createWorkOrder (ctx, req) {
   return submitWorkOrderAction(ctx, req, 'registerThing', { id: woId, info })
 }
 
-function _buildPartsMove (type, part, device, info, voter, ts, placement = {}) {
+function _buildPartsMove (type, part, device, info, voter, ts, placement = {}, tank = null) {
   const base = {
     partId: part.id,
     partCode: part.code,
@@ -302,7 +320,7 @@ function _buildPartsMove (type, part, device, info, voter, ts, placement = {}) {
     return { ...base, role: 'diagnosis' }
   }
   if (type === WORK_ORDER_TYPES.REGISTER) {
-    return { ...base, role: 'register', fromLocation: null, toLocation: SPARE_PART_INITIAL_LOCATION }
+    return { ...base, role: 'register', ..._registerMove(part) }
   }
   if (type === WORK_ORDER_TYPES.MOVE) {
     return {
@@ -311,7 +329,7 @@ function _buildPartsMove (type, part, device, info, voter, ts, placement = {}) {
       fromLocation: part.info?.location ?? null,
       toLocation: info.location ?? null,
       fromStatus: part.info?.status ?? null,
-      toStatus: info.deviceStatus ?? null,
+      toStatus: tank ? tank.status : (info.deviceStatus ?? null),
       ...(device.deviceType === 'miner'
         ? {
             fromContainer: part.info?.container ?? null,
@@ -319,7 +337,7 @@ function _buildPartsMove (type, part, device, info, voter, ts, placement = {}) {
             toContainer: placement.container ?? null,
             toPos: placement.pos ?? null
           }
-        : {})
+        : _seatTrail(tank))
     }
   }
   return null
@@ -403,12 +421,23 @@ async function createWorkOrdersBatch (ctx, req) {
     })
   }
 
+  const isMove = type === WORK_ORDER_TYPES.MOVE && info.location != null
+  if (isMove) {
+    const hbm = await getHbmConfig(ctx)
+    for (const entry of resolved) {
+      entry.tank = resolveTankMove(hbm, entry.part, info.location, entry.device.pos, info.deviceStatus)
+      entry.placement = _minerPlacementInfo(entry.device.deviceType, info.location, entry.device)
+    }
+    const placements = resolved
+      .filter(entry => entry.tank?.entersTank)
+      .map(entry => ({ part: entry.part, pos: entry.tank.toPos }))
+    if (placements.length) await assertPlacementsFree(ctx, hbm, placements)
+  }
+
   const partsMoves = []
-  for (const { device, part, replacement } of resolved) {
-    const placement = type === WORK_ORDER_TYPES.MOVE && info.location != null
-      ? _minerPlacementInfo(device.deviceType, info.location, device)
-      : {}
-    const move = _buildPartsMove(type, part, device, info, voter, ts, placement)
+  for (const { device, part, replacement, tank = null, placement = {} } of resolved) {
+    const toStatus = tank ? tank.status : info.deviceStatus
+    const move = _buildPartsMove(type, part, device, info, voter, ts, placement, tank)
     if (move) partsMoves.push(move)
     // Move WOs auto-close, so relocate each part here or it never happens.
     // The part rack rejects a location change that omits workOrderId (ERR_PART_MOVE_REQUIRES_WO).
@@ -418,8 +447,9 @@ async function createWorkOrdersBatch (ctx, req) {
         info: {
           location: info.location,
           workOrderId: woId,
-          ...(info.deviceStatus ? { status: info.deviceStatus } : {}),
-          ...placement
+          ...(toStatus ? { status: toStatus } : {}),
+          ...placement,
+          ...tank?.info
         }
       }, part.rack, { elevateRackWrite: part.type })
       assertActionApplied(partResults, 'ERR_PART_MOVE_PUSH_FAILED')
